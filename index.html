@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ShiftFlow — Staff Rota &amp; Payroll Planner</title>
+<meta name="description" content="ShiftFlow is a staff rota and payroll planner for small businesses: weekly scheduling with overlap checks, coverage-gap warnings, overtime-aware payroll, open-shift auto-assign and a copy-ready team summary.">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="hero">
+  <div class="wrap hero-inner">
+    <div>
+      <p class="eyebrow">FlowCraft Agency · Business tool demo</p>
+      <h1>ShiftFlow</h1>
+      <p class="tagline">Staff rota &amp; payroll planner for small businesses — build the week in minutes, spot coverage gaps before they hurt, and know exactly what the week will cost.</p>
+      <p class="hero-meta" id="businessName">BrightBean Café &amp; Kitchen</p>
+    </div>
+    <div class="health-card" aria-label="Rota health score">
+      <span class="health-label">Rota health</span>
+      <strong id="statHealth">–</strong>
+      <span class="health-note" id="healthNote">Checking coverage…</span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="stats" aria-label="Week summary">
+    <div class="stat"><span>Scheduled hours</span><strong id="statHours">–</strong><small>paid hours, breaks excluded</small></div>
+    <div class="stat"><span>Payroll cost</span><strong id="statPayroll">–</strong><small>incl. 1.5× overtime over 40h</small></div>
+    <div class="stat"><span>Shifts</span><strong id="statShifts">–</strong><small id="statShiftsNote">this week</small></div>
+    <div class="stat warn"><span>Open shifts</span><strong id="statOpen">–</strong><small>need a team member</small></div>
+    <div class="stat warn"><span>Coverage gaps</span><strong id="statGaps">–</strong><small>thin days / no duty lead</small></div>
+    <div class="stat"><span>Avg cost / hour</span><strong id="statAvg">–</strong><small>blended across the team</small></div>
+  </section>
+
+  <section class="panel toolbar" aria-label="Week controls">
+    <div class="week-nav">
+      <button type="button" id="prevWeek" class="btn ghost">← Prev week</button>
+      <div>
+        <h2 id="weekLabel">This week</h2>
+        <p class="muted" id="weekRange"></p>
+      </div>
+      <button type="button" id="nextWeek" class="btn ghost">Next week →</button>
+      <button type="button" id="thisWeek" class="btn ghost">Today</button>
+    </div>
+    <div class="toolbar-actions">
+      <button type="button" id="copyWeek" class="btn">Copy previous week</button>
+      <button type="button" id="exportCsv" class="btn">Export CSV</button>
+      <button type="button" id="printBtn" class="btn ghost">Print rota</button>
+      <button type="button" id="resetDemo" class="btn ghost danger">Reset demo</button>
+    </div>
+    <div class="filters">
+      <label>Search <input type="search" id="searchInput" placeholder="Name, role, note…"></label>
+      <label>Role
+        <select id="roleFilter"><option value="">All roles</option></select>
+      </label>
+      <label>Status
+        <select id="statusFilter">
+          <option value="">All statuses</option>
+          <option>Confirmed</option><option>Pending</option><option>Open</option>
+        </select>
+      </label>
+    </div>
+  </section>
+
+  <section class="panel" aria-label="Weekly rota board">
+    <div class="panel-head">
+      <h2>Weekly rota</h2>
+      <p class="muted">Click a shift to edit it. Open shifts can be filled with one click — ShiftFlow picks the best-fit person by role, availability and hours left.</p>
+    </div>
+    <div class="board-scroll"><div class="board" id="board"></div></div>
+  </section>
+
+  <div class="grid-2">
+    <section class="panel" aria-label="Add or edit a shift">
+      <h2 id="formTitle">Add a shift</h2>
+      <form id="shiftForm" novalidate>
+        <input type="hidden" id="shiftId">
+        <label>Team member
+          <select id="shiftEmployee"></select>
+        </label>
+        <div class="form-row">
+          <label>Date <input type="date" id="shiftDate" required></label>
+          <label>Status
+            <select id="shiftStatus"><option>Confirmed</option><option>Pending</option><option>Open</option></select>
+          </label>
+        </div>
+        <div class="form-row">
+          <label>Start <input type="time" id="shiftStart" value="09:00" required></label>
+          <label>End <input type="time" id="shiftEnd" value="17:00" required></label>
+          <label>Break (mins) <input type="number" id="shiftBreak" value="30" min="0" max="240" step="5"></label>
+        </div>
+        <div class="form-row">
+          <label>Role <select id="shiftRole"></select></label>
+          <label>Location <select id="shiftLocation"></select></label>
+        </div>
+        <label>Note <input type="text" id="shiftNote" placeholder="e.g. Morning rush, delivery day…"></label>
+        <p class="form-msg" id="formMsg" role="status"></p>
+        <div class="form-actions">
+          <button type="submit" class="btn primary" id="saveShift">Save shift</button>
+          <button type="button" class="btn ghost" id="cancelEdit" hidden>Cancel edit</button>
+          <button type="button" class="btn ghost danger" id="deleteShift" hidden>Delete shift</button>
+        </div>
+      </form>
+
+      <hr>
+      <h3>Add a team member</h3>
+      <form id="employeeForm" novalidate>
+        <div class="form-row">
+          <label>Name <input type="text" id="empName" placeholder="Full name"></label>
+          <label>Role <select id="empRole"></select></label>
+        </div>
+        <div class="form-row">
+          <label>Hourly rate (£) <input type="number" id="empRate" value="12.50" min="0" step="0.25"></label>
+          <label>Max hours / week <input type="number" id="empMax" value="32" min="1" max="60"></label>
+        </div>
+        <p class="form-msg" id="empMsg" role="status"></p>
+        <button type="submit" class="btn">Add team member</button>
+      </form>
+    </section>
+
+    <section class="panel" aria-label="Coverage and recommendations">
+      <h2>Coverage check</h2>
+      <div id="coverageList"></div>
+      <h3>Recommendations</h3>
+      <ul class="recs" id="recList"></ul>
+      <h3>Hours per day</h3>
+      <canvas id="dayChart" width="640" height="220" aria-label="Bar chart of scheduled hours per day"></canvas>
+    </section>
+  </div>
+
+  <div class="grid-2">
+    <section class="panel" aria-label="Team hours">
+      <h2>Team hours this week</h2>
+      <div id="employeeList"></div>
+    </section>
+
+    <section class="panel" aria-label="Payroll summary">
+      <h2>Payroll summary</h2>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Team member</th><th>Hours</th><th>Overtime</th><th>Rate</th><th>Gross pay</th></tr></thead>
+          <tbody id="payrollBody"></tbody>
+          <tfoot><tr><th>Total</th><th id="payTotalHours">–</th><th id="payTotalOt">–</th><th></th><th id="payTotalGross">–</th></tr></tfoot>
+        </table>
+      </div>
+      <p class="muted">Overtime is paid at 1.5× for paid hours beyond 40 in the week. Figures are a planning estimate, not a payslip.</p>
+      <h3>Team summary message</h3>
+      <textarea id="summaryBox" rows="9" readonly aria-label="Copy-ready rota summary for the team"></textarea>
+      <div class="form-actions">
+        <button type="button" class="btn primary" id="copySummary">Copy summary</button>
+        <span class="form-msg" id="copyMsg" role="status"></span>
+      </div>
+    </section>
+  </div>
+
+  <section class="panel cta">
+    <h2>Want this for your business?</h2>
+    <p>ShiftFlow is a working demo by <strong>Salehin Shahed</strong>, Founder &amp; CEO of FlowCraft Agency. The same tool can be tailored to your café, salon, cleaning team or shop — your roles, your rates, your branding — as part of a premium website with booking, payments and staff tools built in.</p>
+    <p><a href="https://flowcraftagency.webflow.io/" target="_blank" rel="noopener">flowcraftagency.webflow.io</a> · <a href="https://github.com/salehin-shahed" target="_blank" rel="noopener">github.com/salehin-shahed</a></p>
+  </section>
+</main>
+
+<footer class="wrap muted">
+  <p>ShiftFlow demo — all names and figures are fictional. Data is stored only in your browser (localStorage); nothing is sent anywhere.</p>
+</footer>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="js/data.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
