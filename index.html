@@ -15,6 +15,9 @@
       <h1>ShiftFlow</h1>
       <p class="tagline">Staff rota &amp; payroll planner for small businesses — build the week in minutes, spot coverage gaps before they hurt, and know exactly what the week will cost.</p>
       <p class="hero-meta" id="businessName">BrightBean Café &amp; Kitchen</p>
+      <div class="hero-chips" aria-label="ShiftFlow highlights">
+        <span>Overlap-safe rota</span><span>Coverage warnings</span><span>Overtime payroll</span><span>One-click assign</span>
+      </div>
     </div>
     <div class="health-card" aria-label="Rota health score">
       <span class="health-label">Rota health</span>
@@ -45,6 +48,7 @@
       <button type="button" id="thisWeek" class="btn ghost">Today</button>
     </div>
     <div class="toolbar-actions">
+      <button type="button" id="fillOpen" class="btn primary">Fill all open shifts</button>
       <button type="button" id="copyWeek" class="btn">Copy previous week</button>
       <button type="button" id="exportCsv" class="btn">Export CSV</button>
       <button type="button" id="printBtn" class="btn ghost">Print rota</button>
@@ -61,6 +65,7 @@
           <option>Confirmed</option><option>Pending</option><option>Open</option>
         </select>
       </label>
+      <button type="button" id="clearFilters" class="btn ghost">Clear filters</button>
     </div>
   </section>
 
@@ -158,12 +163,15 @@
   <section class="panel cta">
     <h2>Want this for your business?</h2>
     <p>ShiftFlow is a working demo by <strong>Salehin Shahed</strong>, Founder &amp; CEO of FlowCraft Agency. The same tool can be tailored to your café, salon, cleaning team or shop — your roles, your rates, your branding — as part of a premium website with booking, payments and staff tools built in.</p>
-    <p><a href="https://flowcraftagency.webflow.io/" target="_blank" rel="noopener">flowcraftagency.webflow.io</a> · <a href="https://github.com/salehin-shahed" target="_blank" rel="noopener">github.com/salehin-shahed</a></p>
+    <p class="cta-actions"><a class="cta-btn" href="https://flowcraftagency.webflow.io/" target="_blank" rel="noopener">Visit FlowCraft Agency</a><a class="cta-btn ghost" href="https://github.com/salehin-shahed" target="_blank" rel="noopener">More demos on GitHub</a></p>
   </section>
 </main>
 
-<footer class="wrap muted">
-  <p>ShiftFlow demo — all names and figures are fictional. Data is stored only in your browser (localStorage); nothing is sent anywhere.</p>
+<footer class="wrap">
+  <div class="footer-card">
+    <strong>ShiftFlow</strong>
+    <p>Working demo by Salehin Shahed, Founder &amp; CEO of FlowCraft Agency. All names and figures are fictional, and your changes are stored only in your browser — nothing is sent anywhere.</p>
+  </div>
 </footer>
 
 <div class="toast" id="toast" role="status" hidden></div>
