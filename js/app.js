@@ -62,8 +62,19 @@ function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.employees) && Array.isArray(parsed.shifts) && parsed.weekStart) return parsed;
+      const p = JSON.parse(raw);
+      const iso = /^\d{4}-\d{2}-\d{2}$/, time = /^\d{2}:\d{2}$/;
+      const okEmp = (e) => e && e.id && typeof e.name === "string" && e.name.trim()
+        && Number.isFinite(e.rate) && e.rate > 0 && Number.isFinite(e.maxHours) && e.maxHours >= 1;
+      const okShift = (s) => s && s.id && iso.test(s.date || "") && time.test(s.start || "")
+        && time.test(s.end || "") && toMins(s.end) > toMins(s.start)
+        && ["Confirmed", "Pending", "Open"].includes(s.status);
+      if (p && Array.isArray(p.employees) && p.employees.length && p.employees.every(okEmp)
+        && Array.isArray(p.shifts) && p.shifts.every(okShift) && iso.test(p.weekStart || "")) {
+        p.employees.forEach((e, i) => { if (!e.color) e.color = COLORS[i % COLORS.length]; if (!e.role) e.role = SEED.roles[0]; });
+        p.shifts.forEach((s) => { s.breakMins = Math.max(0, Number(s.breakMins) || 0); s.note = s.note || ""; });
+        return p;
+      }
     }
   } catch (err) { /* fall through to seed */ }
   return seedState();
@@ -122,9 +133,13 @@ function bestFitFor(shift, shifts) {
       roleMatch: emp.role === shift.role,
       hours: employeeWeekHours(emp.id, shifts)
     }))
-    .filter((c) => c.hours + need <= c.emp.maxHours + 4)
     .sort((a, b) => (Number(b.roleMatch) - Number(a.roleMatch)) || (a.hours - b.hours));
-  return candidates.length ? candidates[0].emp : null;
+  // Prefer people who stay within their weekly limit; only stretch up to
+  // 4h over the limit when nobody within the limit can cover the shift.
+  const within = candidates.find((c) => c.hours + need <= c.emp.maxHours);
+  if (within) return within.emp;
+  const stretched = candidates.find((c) => c.hours + need <= c.emp.maxHours + 4);
+  return stretched ? stretched.emp : null;
 }
 
 /* ---------- rendering ---------- */
@@ -187,7 +202,8 @@ function matchesFilters(shift) {
   if (status && shift.status !== status) return false;
   if (!q) return true;
   const emp = employeeById(shift.emp);
-  const haystack = [(emp ? emp.name : "open shift"), shift.role, shift.location, shift.note, shift.status]
+  const haystack = [(emp ? emp.name : "open shift"), shift.role, shift.location, shift.note, shift.status,
+    shift.date, fmtDate(shift.date), DAY_NAMES[(fromISO(shift.date).getDay() + 6) % 7]]
     .join(" ").toLowerCase();
   return haystack.includes(q);
 }
@@ -229,6 +245,7 @@ function renderBoard(shifts, dates) {
       startEdit(el.getAttribute("data-edit"));
     });
     el.addEventListener("keydown", (ev) => {
+      if (ev.target.closest("button")) return; // Assign button keeps its own Enter/Space
       if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); startEdit(el.getAttribute("data-edit")); }
     });
   });
@@ -322,7 +339,7 @@ function drawChart(coverage) {
     if (ctx.roundRect) ctx.roundRect(x, y, barW, h, 5); else ctx.rect(x, y, barW, h);
     ctx.fill();
     ctx.fillStyle = "#14202b";
-    ctx.fillText(hours1(c.hours), x + barW / 2 - 14, y - 6);
+    ctx.fillText(hours1(c.hours), x + barW / 2 - 14, Math.max(12, y - 6));
     ctx.fillStyle = "#5b6b7a";
     ctx.fillText(DAY_SHORT[i], x + barW / 2 - 11, H - 10);
   });
@@ -419,18 +436,23 @@ function startEdit(id) {
   $("shiftForm").scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
-function assignBestFit(id) {
+function assignBestFit(id, quiet) {
   const shift = state.shifts.find((s) => s.id === id);
-  if (!shift) return;
+  if (!shift) return false;
+  if (shift.emp && shift.status !== "Open") {
+    if (!quiet) toast("That shift is already assigned.");
+    return false;
+  }
   const fit = bestFitFor(shift, weekShifts());
   if (!fit) {
-    toast("No best fit found — everyone suitable is busy or at their hours limit. Add a team member or adjust the shift.");
-    return;
+    if (!quiet) toast("No best fit found — everyone suitable is busy or at their hours limit. Add a team member or adjust the shift.");
+    return false;
   }
   shift.emp = fit.id;
   shift.status = "Pending";
   save(); render();
-  toast(fit.name + " assigned to the " + shift.role + " shift on " + fmtDate(shift.date) + " (pending their confirmation).");
+  if (!quiet) toast(fit.name + " assigned to the " + shift.role + " shift on " + fmtDate(shift.date) + " (pending their confirmation).");
+  return true;
 }
 
 $("shiftForm").addEventListener("submit", (ev) => {
@@ -446,7 +468,7 @@ $("shiftForm").addEventListener("submit", (ev) => {
     breakMins: Math.max(0, Number($("shiftBreak").value) || 0),
     role: $("shiftRole").value,
     location: $("shiftLocation").value,
-    status: empId ? $("shiftStatus").value : "Open",
+    status: !empId ? "Open" : ($("shiftStatus").value === "Open" ? "Pending" : $("shiftStatus").value),
     note: $("shiftNote").value.trim()
   };
   if (!candidate.date || !candidate.start || !candidate.end) {
@@ -457,6 +479,12 @@ $("shiftForm").addEventListener("submit", (ev) => {
   }
   if (candidate.breakMins >= toMins(candidate.end) - toMins(candidate.start)) {
     setMsg("formMsg", "The break cannot be as long as the whole shift.", "error"); return;
+  }
+  if (candidate.breakMins > 240) {
+    setMsg("formMsg", "Break cannot be longer than 240 minutes.", "error"); return;
+  }
+  if (toMins(candidate.end) - toMins(candidate.start) > 16 * 60) {
+    setMsg("formMsg", "That shift is longer than 16 hours — please split it into two shifts.", "error"); return;
   }
   if (empId) {
     const clash = state.shifts.find((s) => s.id !== candidate.id && s.emp === empId && overlaps(s, candidate));
@@ -502,8 +530,8 @@ $("employeeForm").addEventListener("submit", (ev) => {
   if (state.employees.some((e) => e.name.toLowerCase() === name.toLowerCase())) {
     setMsg("empMsg", name + " is already on the team.", "error"); return;
   }
-  if (!(rate > 0) || !(maxHours >= 1 && maxHours <= 60)) {
-    setMsg("empMsg", "Rate must be above £0 and max hours between 1 and 60.", "error"); return;
+  if (!(rate > 0 && rate <= 200) || !(maxHours >= 1 && maxHours <= 60)) {
+    setMsg("empMsg", "Rate must be between £0 and £200 and max hours between 1 and 60.", "error"); return;
   }
   state.employees.push({
     id: nextId("e"), name, role: $("empRole").value, rate, maxHours,
@@ -516,6 +544,22 @@ $("employeeForm").addEventListener("submit", (ev) => {
   setMsg("empMsg", name + " added to the team — now give them a shift above.", "ok");
 });
 
+$("fillOpen").addEventListener("click", () => {
+  const open = weekShifts().filter((s) => !s.emp || s.status === "Open");
+  if (!open.length) { toast("No open shifts this week — the rota is fully assigned."); return; }
+  let filled = 0;
+  open.forEach((s) => { if (assignBestFit(s.id, true)) filled++; });
+  render();
+  toast(filled
+    ? "Filled " + filled + " open shift" + (filled === 1 ? "" : "s") + " with the best-fit team members (pending confirmation)."
+      + (filled < open.length ? " " + (open.length - filled) + " could not be filled — everyone suitable is busy or at their limit." : "")
+    : "No open shift could be filled — everyone suitable is busy or at their hours limit.");
+});
+$("clearFilters").addEventListener("click", () => {
+  $("searchInput").value = ""; $("roleFilter").value = ""; $("statusFilter").value = "";
+  render();
+  toast("Filters cleared — showing the full week.");
+});
 $("prevWeek").addEventListener("click", () => { state.weekStart = addDays(state.weekStart, -7); save(); render(); });
 $("nextWeek").addEventListener("click", () => { state.weekStart = addDays(state.weekStart, 7); save(); render(); });
 $("thisWeek").addEventListener("click", () => { state.weekStart = mondayOf(toISO(new Date())); save(); render(); });
@@ -528,7 +572,10 @@ $("copyWeek").addEventListener("click", () => {
   let added = 0, skipped = 0;
   source.forEach((s) => {
     const copy = { ...s, id: nextId("s"), date: addDays(s.date, 7) };
-    const duplicate = state.shifts.some((x) => x.emp === copy.emp && overlaps(x, copy));
+    const duplicate = state.shifts.some((x) => overlaps(x, copy) && (copy.emp
+      ? x.emp === copy.emp
+      : !x.emp && x.role === copy.role && x.location === copy.location
+        && x.start === copy.start && x.end === copy.end));
     if (duplicate) { skipped++; return; }
     state.shifts.push(copy); added++;
   });
@@ -551,7 +598,7 @@ $("exportCsv").addEventListener("click", () => {
   a.href = URL.createObjectURL(blob);
   a.download = "shiftflow-rota-" + state.weekStart + ".csv";
   a.click();
-  URL.revokeObjectURL(a.href);
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
   toast("CSV exported for week of " + fmtDate(state.weekStart) + ".");
 });
 
@@ -570,6 +617,7 @@ $("printBtn").addEventListener("click", () => window.print());
 $("resetDemo").addEventListener("click", () => {
   if (!confirm("Reset ShiftFlow to the original demo team and rota? Your changes will be cleared.")) return;
   state = seedState();
+  $("searchInput").value = ""; $("roleFilter").value = ""; $("statusFilter").value = "";
   save(); resetShiftForm(); render();
   toast("Demo reset to the original BrightBean rota.");
 });
